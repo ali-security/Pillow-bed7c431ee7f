@@ -1731,6 +1731,12 @@ _putpalette(ImagingObject *self, PyObject *args) {
         return NULL;
     }
 
+    // Planar palette rawmodes are not meaningful for palette data.
+    if (strcmp(rawmode, "P;2L") == 0 || strcmp(rawmode, "P;4L") == 0) {
+        PyErr_SetString(PyExc_ValueError, wrong_raw_mode);
+        return NULL;
+    }
+
     palette_mode = strncmp("RGBA", rawmode, 4) == 0 ? "RGBA" : "RGB";
     unpack = ImagingFindUnpacker(palette_mode, rawmode, &bits);
     if (!unpack) {
