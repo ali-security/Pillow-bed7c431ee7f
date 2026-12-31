@@ -766,6 +766,12 @@ def _save(im, fp, filename):
             i += 1
 
     comment = info.get("comment", im.info.get("comment"))
+    if isinstance(comment, str):
+        # the length of the encoded comment is used to size the buffer
+        comment = comment.encode()
+    if comment and len(comment) > MAX_BYTES_IN_MARKER:
+        msg = "Comment is too long"
+        raise ValueError(msg)
 
     # "progressive" is the official name, but older documentation
     # says "progression"
@@ -818,10 +824,13 @@ def _save(im, fp, filename):
             bufsize += len(exif) + 5
         if extra:
             bufsize += len(extra) + 1
+        if comment:
+            bufsize += len(comment) + 5
     else:
         # The EXIF info needs to be written as one block, + APP1, + one spare byte.
-        # Ensure that our buffer is big enough. Same with the icc_profile block.
-        bufsize = max(bufsize, len(exif) + 5, len(extra) + 1)
+        # Ensure that our buffer is big enough. Same with the icc_profile block
+        # and the comment (COM marker).
+        bufsize = max(bufsize, len(exif) + 5, len(extra) + 1, len(comment or b"") + 5)
 
     ImageFile._save(im, fp, [("jpeg", (0, 0) + im.size, 0, rawmode)], bufsize)
 
