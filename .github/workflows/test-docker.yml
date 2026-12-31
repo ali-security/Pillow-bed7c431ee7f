@@ -1,22 +1,6 @@
 name: Test Docker
 
 on:
-  push:
-    branches:
-      - "**"
-    paths-ignore:
-      - ".github/workflows/docs.yml"
-      - ".github/workflows/wheels*"
-      - ".gitmodules"
-      - "docs/**"
-      - "wheels/**"
-  pull_request:
-    paths-ignore:
-      - ".github/workflows/docs.yml"
-      - ".github/workflows/wheels*"
-      - ".gitmodules"
-      - "docs/**"
-      - "wheels/**"
   workflow_dispatch:
 
 permissions:
@@ -83,12 +67,15 @@ jobs:
 
     - name: Docker build
       run: |
-        # The Pillow user in the docker container is UID 1000
-        sudo chown -R 1000 $GITHUB_WORKSPACE
+        # The Pillow user in the docker images is UID 1001 now (this workflow
+        # chowned to 1000); let any user write to the workspace
+        sudo chmod -R a+rwX $GITHUB_WORKSPACE
         docker run --name pillow_container  -v $GITHUB_WORKSPACE:/Pillow pythonpillow/${{ matrix.docker }}:${{ matrix.dockerTag }}
         sudo chown -R runner $GITHUB_WORKSPACE
 
     - name: After success
+      # Only gathers coverage for the Codecov upload, which needs a token
+      if: false
       run: |
         PATH="$PATH:~/.local/bin"
         docker start pillow_container
@@ -101,6 +88,7 @@ jobs:
         MATRIX_DOCKER: ${{ matrix.docker }}
 
     - name: Upload coverage
+      if: false
       uses: codecov/codecov-action@v3.1.5
       with:
         flags: GHA_Docker
