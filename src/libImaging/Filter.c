@@ -52,6 +52,7 @@ Imaging
 ImagingExpand(Imaging imIn, int xmargin, int ymargin) {
     Imaging imOut;
     int x, y;
+    int xsize, ysize;
     ImagingSectionCookie cookie;
 
     if (xmargin < 0 || ymargin < 0) {
@@ -68,8 +69,18 @@ ImagingExpand(Imaging imIn, int xmargin, int ymargin) {
         return (Imaging)ImagingError_ValueError("filter size too large");
     }
 
-    imOut = ImagingNewDirty(
-        imIn->mode, imIn->xsize + 2 * xmargin, imIn->ysize + 2 * ymargin);
+    xsize = imIn->xsize + 2 * xmargin;
+    ysize = imIn->ysize + 2 * ymargin;
+    if (imIn->xsize == 0 || imIn->ysize == 0) {
+        imOut = ImagingNew(imIn->mode, xsize, ysize);
+        if (!imOut) {
+            return NULL;
+        }
+        ImagingCopyPalette(imOut, imIn);
+        return imOut;
+    }
+
+    imOut = ImagingNewDirty(imIn->mode, xsize, ysize);
     if (!imOut) {
         return NULL;
     }
