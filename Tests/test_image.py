@@ -982,6 +982,14 @@ class TestImage:
             im.apply_transparency()
             assert im.palette.colors[(27, 35, 6, 214)] == 24
 
+    def test_merge_i(self) -> None:
+        i = Image.new("I", (1, 1))
+        a = Image.new("L", (1, 1))
+        with pytest.raises(ValueError):
+            Image.merge("PA", (i, a))
+        with pytest.raises(ValueError, match="image has wrong mode"):
+            Image.core.merge("PA", i.im, a.im)
+
     def test_constants(self) -> None:
         for enum in (
             Image.Transpose,
