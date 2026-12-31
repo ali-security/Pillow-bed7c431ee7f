@@ -113,6 +113,12 @@ def test_tiled_rt() -> None:
     assert_image_equal(im, test_card)
 
 
+def test_tiled_many_tiles_rt() -> None:
+    # The buffer size for each tile should be calculated from that tile alone
+    im = roundtrip(test_card, tile_size=(16, 16))
+    assert_image_equal(im, test_card)
+
+
 def test_tiled_offset_rt() -> None:
     im = roundtrip(test_card, tile_size=(128, 128), tile_offset=(0, 0), offset=(32, 32))
     assert_image_equal(im, test_card)
