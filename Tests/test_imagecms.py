@@ -191,6 +191,10 @@ def test_exceptions() -> None:
     pLab = ImageCms.createProfile("LAB")
     t = ImageCms.buildTransform(pLab, psRGB, "LAB", "RGB")
     with pytest.raises(ValueError, match="mode mismatch"):
+        t.apply(hopper("RGBA"))
+    with pytest.raises(ValueError, match="mode mismatch"):
+        t.apply(hopper("LAB"), hopper("RGBA"))
+    with pytest.raises(ValueError, match="mode mismatch"):
         t.apply_in_place(hopper("RGBA"))
 
     # the procedural pyCMS API uses PyCMSError for all sorts of errors
@@ -209,6 +213,19 @@ def test_exceptions() -> None:
     # Python > 3.9: "'NoneType' object cannot be interpreted as an integer"
     with pytest.raises(ImageCms.PyCMSError, match="integer"):
         ImageCms.isIntentSupported(SRGB, None, None)
+
+
+def test_mode_mismatch_out_of_bounds() -> None:
+    psRGB = ImageCms.createProfile("sRGB")
+    t = ImageCms.buildTransform(psRGB, psRGB, "RGBA", "RGBA")
+
+    # 4 bytes per pixel would be read from a 1 byte per pixel image
+    with pytest.raises(ValueError, match="mode mismatch"):
+        t.apply(hopper("L"))
+
+    # 4 bytes per pixel would be written to a 1 byte per pixel image
+    with pytest.raises(ValueError, match="mode mismatch"):
+        t.apply(hopper("RGBA"), Image.new("L", (128, 128)))
 
 
 def test_display_profile() -> None:
