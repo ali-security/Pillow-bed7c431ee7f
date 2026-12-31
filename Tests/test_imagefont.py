@@ -4,6 +4,7 @@ import copy
 import os
 import re
 import shutil
+import struct
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -1122,3 +1123,17 @@ def test_invalid_truetype_sizes_raise_valueerror(
 ) -> None:
     with pytest.raises(ValueError):
         ImageFont.truetype(FONT_PATH, size, layout_engine=layout_engine)
+
+
+@pytest.mark.skipif(
+    struct.calcsize("l") < 8, reason="C long cannot hold a larger pen position"
+)
+def test_large_glyph_position() -> None:
+    font = ImageFont.truetype(FONT_PATH, 10000, layout_engine=ImageFont.Layout.BASIC)
+    advance = font.getlength("x")
+
+    # Enough glyphs for the pen position, in 26.6 precision, to exceed 2**31
+    count = int(2**31 / (advance * 64) * 1.5)
+    left, _, right, _ = font.getbbox("x" * count)
+    assert left == font.getbbox("x")[0]
+    assert right >= count * advance - 1
