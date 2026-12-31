@@ -506,6 +506,12 @@ PyImaging_TgaRleEncoderNew(PyObject *self, PyObject *args) {
         return NULL;
     }
 
+    if (strcmp(mode, "1") == 0) {
+        PyErr_SetString(
+            PyExc_OSError, "cannot write mode 1 as TGA with run-length encoding");
+        return NULL;
+    }
+
     encoder = PyImaging_EncoderNew(0);
     if (encoder == NULL) {
         return NULL;
