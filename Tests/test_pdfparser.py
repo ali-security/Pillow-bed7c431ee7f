@@ -189,6 +189,28 @@ def test_linearize_page_tree_deep() -> None:
     with PdfParser(f=b) as pdf:
         assert pdf.pages == [page_id]
 
+
+@pytest.mark.timeout(1)
+def test_write_catalog_loop() -> None:
+    b = BytesIO()
+    with PdfParser(f=b, mode="wb") as pdf:
+        pdf.start_writing()
+        pdf.write_header()
+
+        page_ids = [pdf.next_object_id(0) for _ in range(2)]
+        pdf.write_page(page_ids[0], Parent=page_ids[1])
+        pdf.write_page(page_ids[1], Parent=page_ids[0])
+
+        pdf.pages = [page_ids[0], page_ids[1]]
+        pdf.write_catalog()
+        pdf.write_xref_and_trailer()
+
+    with PdfParser(f=b) as pdf:
+        pdf.start_writing()
+        pdf.write_header()
+        pdf.write_catalog()
+
+
 def test_duplicate_xref_entry() -> None:
     pdf = PdfParser("Tests/images/duplicate_xref_entry.pdf")
     assert pdf.xref_table.existing_entries[6][0] == 1197
