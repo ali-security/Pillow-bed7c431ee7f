@@ -574,7 +574,7 @@ class PdfParser:
         )
         self.pages_ref = self.root[b"Pages"]
         self.page_tree_root = self.read_indirect(self.pages_ref)
-        self.pages = self.linearize_page_tree(self.page_tree_root)
+        self.pages = self.linearize_page_tree()
         # save the original list of page references
         # in case the user modifies, adds or deletes some pages
         # and we need to rewrite the pages and their list
@@ -1007,8 +1007,11 @@ class PdfParser:
         return value
 
     def linearize_page_tree(self, node=None):
+        processed_ids = set()
         if node is None:
             node = self.page_tree_root
+            if self.pages_ref is not None:
+                processed_ids.add(self.pages_ref.object_id)
         check_format_condition(
             node[b"Type"] == b"Pages", "/Type of page tree node is not /Pages"
         )
@@ -1021,6 +1024,11 @@ class PdfParser:
             if kid is None:
                 stack.pop()
                 continue
+            check_format_condition(
+                kid.object_id not in processed_ids,
+                f"page tree contains a cyclic or duplicate reference to {kid}",
+            )
+            processed_ids.add(kid.object_id)
             kid_object = self.read_indirect(kid)
             if kid_object[b"Type"] == b"Page":
                 pages.append(kid)
