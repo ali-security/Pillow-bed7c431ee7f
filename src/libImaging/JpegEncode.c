@@ -305,6 +305,17 @@ ImagingJpegEncode(Imaging im, ImagingCodecState state, UINT8 *buf, int bytes) {
         case 4:
 
             if (context->comment) {
+                // check for comment len + 'COM' header bytes
+                if (context->comment_size + 5 >
+                    context->destination.pub.free_in_buffer) {
+                    if (context->destination.pub.free_in_buffer == (size_t)bytes) {
+                        // the comment will not fit even in an empty buffer
+                        state->errcode = IMAGING_CODEC_MEMORY;
+                        jpeg_destroy_compress(&context->cinfo);
+                        return -1;
+                    }
+                    break;
+                }
                 jpeg_write_marker(&context->cinfo, JPEG_COM, (unsigned char *)context->comment, context->comment_size);
             }
             state->state++;
