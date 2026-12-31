@@ -40,6 +40,14 @@ def test_tobytes() -> None:
     Image.MAX_IMAGE_PIXELS = max_pixels
 
 
+@pytest.mark.parametrize("mode", ("L", "P", "I;16", "RGBA"))
+def test_undersized_stride(mode: str) -> None:
+    # A stride smaller than a full row of pixels must not be used to lay out
+    # the row pointers, as rows would then extend past the end of the buffer
+    with pytest.raises(ValueError, match="buffer is not large enough"):
+        Image.core.map_buffer(bytes(256), (256, 2), "raw", 0, (mode, 1, 1))
+
+
 @pytest.mark.skipif(sys.maxsize <= 2**32, reason="Requires 64-bit system")
 def test_ysize() -> None:
     numpy = pytest.importorskip("numpy", reason=NUMPY_MISSING_REASON)
