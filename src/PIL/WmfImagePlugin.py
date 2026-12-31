@@ -47,6 +47,8 @@ if hasattr(Image.core, "drawwmf"):
             self.bbox = im.info["wmf_bbox"]
 
         def load(self, im):
+            if min(im.size) == 0:
+                return Image.new("RGB", im.size)
             im.fp.seek(0)  # rewind
             return Image.frombytes(
                 "RGB",
@@ -152,6 +154,11 @@ class WmfStubImageFile(ImageFile.StubImageFile):
 
     def load(self, dpi=None):
         if dpi is not None and self._inch is not None:
+            xy_dpi = dpi if isinstance(dpi, tuple) else (dpi, dpi)
+            if any(v < 0 for v in xy_dpi):
+                msg = "DPI must be non-negative"
+                raise ValueError(msg)
+
             self.info["dpi"] = dpi
             x0, y0, x1, y1 = self.info["wmf_bbox"]
             self._size = (
