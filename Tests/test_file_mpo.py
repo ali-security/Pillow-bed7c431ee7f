@@ -207,6 +207,17 @@ def test_seek(test_file: str) -> None:
         assert im.tell() == 0
 
 
+def test_seek_decompression_bomb() -> None:
+    with open("Tests/images/frozenpond.mpo", "rb") as fp:
+        data = fp.read()
+    data = data[:89957] + b"\xff\xff\xff\xff" + data[89961:]
+    im = MpoImagePlugin.MpoImageFile(BytesIO(data))
+    size = im.size
+    with pytest.raises(Image.DecompressionBombError):
+        im.seek(1)
+    assert im.size == size
+
+
 def test_n_frames() -> None:
     with Image.open("Tests/images/sugarshack.mpo") as im:
         assert im.n_frames == 2
