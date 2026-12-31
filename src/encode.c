@@ -911,13 +911,6 @@ PyImaging_LibTiffEncoderNew(PyObject *self, PyObject *args) {
             continue;
         }
 
-        if (key_int == TIFFTAG_COLORMAP && PyTuple_Check(value) &&
-            PyTuple_Size(value) != 768) {
-            Py_DECREF(encoder);
-            PyErr_SetString(PyExc_ValueError, "Requiring 768 items for Colormap");
-            return NULL;
-        }
-
         if (is_known_tag) {
             // Check that the value will be passed to TIFFSetField in the
             // form that libtiff's definition of the tag expects.
@@ -957,7 +950,7 @@ PyImaging_LibTiffEncoderNew(PyObject *self, PyObject *args) {
             len = PyTuple_Size(value);
 
             if (key_int == TIFFTAG_COLORMAP) {
-                int stride = 256;
+                Py_ssize_t stride = (Py_ssize_t)1 << bits_per_sample;
                 UINT16 *av;
                 /* malloc check ok, calloc checks for overflow */
                 av = calloc(len, sizeof(UINT16));
