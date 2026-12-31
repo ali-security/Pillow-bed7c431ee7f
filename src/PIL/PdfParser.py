@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any, List, NamedTuple, Union
 
 from . import ImageFile
 
+MAX_NESTING = 100
+
 
 # see 7.9.2.2 Text String Type on page 86 and D.3 PDFDocEncoding Character Set
 # on page 656
@@ -247,7 +249,7 @@ class PdfName:
 
 class PdfArray(List[Any]):
     def __bytes__(self):
-        return b"[ " + b" ".join(pdf_repr(x) for x in self) + b" ]"
+        return pdf_repr(self)
 
 
 if TYPE_CHECKING:
@@ -291,17 +293,7 @@ class PdfDict(_DictBase):
         return value
 
     def __bytes__(self):
-        out = bytearray(b"<<")
-        for key, value in self.items():
-            if value is None:
-                continue
-            value = pdf_repr(value)
-            out.extend(b"\n")
-            out.extend(bytes(PdfName(key)))
-            out.extend(b" ")
-            out.extend(value)
-        out.extend(b"\n>>")
-        return bytes(out)
+        return pdf_repr(self)
 
 
 class PdfBinary:
@@ -334,25 +326,30 @@ class PdfStream:
             raise NotImplementedError(msg)
 
 
-def pdf_repr(x):
+def pdf_repr(x, max_nesting=None):
+    if max_nesting is None:
+        max_nesting = MAX_NESTING
+    if max_nesting == 0:
+        msg = "maximum nesting depth exceeded"
+        raise PdfFormatError(msg)
     if x is True:
         return b"true"
     elif x is False:
         return b"false"
     elif x is None:
         return b"null"
-    elif isinstance(x, (PdfName, PdfDict, PdfArray, PdfBinary)):
+    elif isinstance(x, (PdfName, PdfBinary)):
         return bytes(x)
+    elif isinstance(x, (PdfDict, dict)):
+        return _pdf_dict_repr(x, max_nesting)
+    elif isinstance(x, list):
+        return _pdf_array_repr(x, max_nesting)
     elif isinstance(x, (int, float)):
         return str(x).encode("us-ascii")
     elif isinstance(x, time.struct_time):
         return b"(D:" + time.strftime("%Y%m%d%H%M%SZ", x).encode("us-ascii") + b")"
-    elif isinstance(x, dict):
-        return bytes(PdfDict(x))
-    elif isinstance(x, list):
-        return bytes(PdfArray(x))
     elif isinstance(x, str):
-        return pdf_repr(encode_text(x))
+        return pdf_repr(encode_text(x), max_nesting)
     elif isinstance(x, bytes):
         # XXX escape more chars? handle binary garbage
         x = x.replace(b"\\", b"\\\\")
@@ -361,6 +358,24 @@ def pdf_repr(x):
         return b"(" + x + b")"
     else:
         return bytes(x)
+
+
+def _pdf_array_repr(x, max_nesting):
+    return b"[ " + b" ".join(pdf_repr(item, max_nesting - 1) for item in x) + b" ]"
+
+
+def _pdf_dict_repr(x, max_nesting):
+    out = bytearray(b"<<")
+    for key, value in x.items():
+        if value is None:
+            continue
+        value = pdf_repr(value, max_nesting - 1)
+        out.extend(b"\n")
+        out.extend(bytes(PdfName(key)))
+        out.extend(b" ")
+        out.extend(value)
+    out.extend(b"\n>>")
+    return bytes(out)
 
 
 class PdfParser:
@@ -781,7 +796,9 @@ class PdfParser:
     )
 
     @classmethod
-    def get_value(cls, data, offset, expect_indirect=None, max_nesting=-1):
+    def get_value(cls, data, offset, expect_indirect=None, max_nesting=None):
+        if max_nesting is None:
+            max_nesting = MAX_NESTING
         if max_nesting == 0:
             return None, None
         m = cls.re_comment.match(data, offset)
@@ -992,7 +1009,11 @@ class PdfParser:
                         self.xref_table[i] = new_entry
         return offset
 
-    def read_indirect(self, ref, max_nesting=-1):
+    def read_indirect(self, ref, max_nesting=None):
+        check_format_condition(
+            ref[0] in self.xref_table,
+            f"object ID {ref[0]} not found in xref table",
+        )
         offset, generation = self.xref_table[ref[0]]
         check_format_condition(
             generation == ref[1],
