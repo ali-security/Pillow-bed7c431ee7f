@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any, List, NamedTuple, Union
 
 from . import ImageFile
 
+MAX_NESTING = 100
+
 
 # see 7.9.2.2 Text String Type on page 86 and D.3 PDFDocEncoding Character Set
 # on page 656
@@ -120,12 +122,15 @@ class XrefTable:
         self.new_entries = {}  # object ID => (offset, generation)
         self.deleted_entries = {0: 65536}  # object ID => generation
         self.reading_finished = False
+        self._max_object_id = 0
 
     def __setitem__(self, key, value):
         if self.reading_finished:
             self.new_entries[key] = value
         else:
             self.existing_entries[key] = value
+        if key > self._max_object_id:
+            self._max_object_id = key
         if key in self.deleted_entries:
             del self.deleted_entries[key]
 
@@ -247,7 +252,7 @@ class PdfName:
 
 class PdfArray(List[Any]):
     def __bytes__(self):
-        return b"[ " + b" ".join(pdf_repr(x) for x in self) + b" ]"
+        return pdf_repr(self)
 
 
 if TYPE_CHECKING:
@@ -291,17 +296,7 @@ class PdfDict(_DictBase):
         return value
 
     def __bytes__(self):
-        out = bytearray(b"<<")
-        for key, value in self.items():
-            if value is None:
-                continue
-            value = pdf_repr(value)
-            out.extend(b"\n")
-            out.extend(bytes(PdfName(key)))
-            out.extend(b" ")
-            out.extend(value)
-        out.extend(b"\n>>")
-        return bytes(out)
+        return pdf_repr(self)
 
 
 class PdfBinary:
@@ -334,25 +329,30 @@ class PdfStream:
             raise NotImplementedError(msg)
 
 
-def pdf_repr(x):
+def pdf_repr(x, max_nesting=None):
+    if max_nesting is None:
+        max_nesting = MAX_NESTING
+    if max_nesting == 0:
+        msg = "maximum nesting depth exceeded"
+        raise PdfFormatError(msg)
     if x is True:
         return b"true"
     elif x is False:
         return b"false"
     elif x is None:
         return b"null"
-    elif isinstance(x, (PdfName, PdfDict, PdfArray, PdfBinary)):
+    elif isinstance(x, (PdfName, PdfBinary)):
         return bytes(x)
+    elif isinstance(x, (PdfDict, dict)):
+        return _pdf_dict_repr(x, max_nesting)
+    elif isinstance(x, list):
+        return _pdf_array_repr(x, max_nesting)
     elif isinstance(x, (int, float)):
         return str(x).encode("us-ascii")
     elif isinstance(x, time.struct_time):
         return b"(D:" + time.strftime("%Y%m%d%H%M%SZ", x).encode("us-ascii") + b")"
-    elif isinstance(x, dict):
-        return bytes(PdfDict(x))
-    elif isinstance(x, list):
-        return bytes(PdfArray(x))
     elif isinstance(x, str):
-        return pdf_repr(encode_text(x))
+        return pdf_repr(encode_text(x), max_nesting)
     elif isinstance(x, bytes):
         # XXX escape more chars? handle binary garbage
         x = x.replace(b"\\", b"\\\\")
@@ -361,6 +361,24 @@ def pdf_repr(x):
         return b"(" + x + b")"
     else:
         return bytes(x)
+
+
+def _pdf_array_repr(x, max_nesting):
+    return b"[ " + b" ".join(pdf_repr(item, max_nesting - 1) for item in x) + b" ]"
+
+
+def _pdf_dict_repr(x, max_nesting):
+    out = bytearray(b"<<")
+    for key, value in x.items():
+        if value is None:
+            continue
+        value = pdf_repr(value, max_nesting - 1)
+        out.extend(b"\n")
+        out.extend(bytes(PdfName(key)))
+        out.extend(b" ")
+        out.extend(value)
+    out.extend(b"\n>>")
+    return bytes(out)
 
 
 class PdfParser:
@@ -477,7 +495,9 @@ class PdfParser:
                     self.pages[j] = new_page_ref
         # delete redundant Pages tree nodes from xref table
         for pages_tree_node_ref in pages_tree_nodes_to_delete:
-            while pages_tree_node_ref:
+            processed_refs = set()
+            while pages_tree_node_ref and pages_tree_node_ref not in processed_refs:
+                processed_refs.add(pages_tree_node_ref)
                 pages_tree_node = self.cached_objects[pages_tree_node_ref]
                 if pages_tree_node_ref.object_id in self.xref_table:
                     del self.xref_table[pages_tree_node_ref.object_id]
@@ -574,18 +594,15 @@ class PdfParser:
         )
         self.pages_ref = self.root[b"Pages"]
         self.page_tree_root = self.read_indirect(self.pages_ref)
-        self.pages = self.linearize_page_tree(self.page_tree_root)
+        self.pages = self.linearize_page_tree()
         # save the original list of page references
         # in case the user modifies, adds or deletes some pages
         # and we need to rewrite the pages and their list
         self.orig_pages = self.pages[:]
 
     def next_object_id(self, offset=None):
-        try:
-            # TODO: support reuse of deleted objects
-            reference = IndirectReference(max(self.xref_table.keys()) + 1, 0)
-        except ValueError:
-            reference = IndirectReference(1, 0)
+        # TODO: support reuse of deleted objects
+        reference = IndirectReference(self.xref_table._max_object_id + 1, 0)
         if offset is not None:
             self.xref_table[reference.object_id] = (offset, 0)
         return reference
@@ -652,25 +669,30 @@ class PdfParser:
             self.read_prev_trailer(self.trailer_dict[b"Prev"])
 
     def read_prev_trailer(self, xref_section_offset, processed_offsets=None):
-        trailer_offset = self.read_xref_table(xref_section_offset=xref_section_offset)
-        m = self.re_trailer_prev.search(
-            self.buf[trailer_offset : trailer_offset + 16384]
-        )
-        check_format_condition(m, "previous trailer not found")
-        trailer_data = m.group(1)
-        check_format_condition(
-            int(m.group(2)) == xref_section_offset,
-            "xref section offset in previous trailer doesn't match what was expected",
-        )
-        trailer_dict = self.interpret_trailer(trailer_data)
-        if b"Prev" in trailer_dict:
-            if processed_offsets is None:
-                processed_offsets = []
-            processed_offsets.append(xref_section_offset)
+        if processed_offsets is None:
+            processed_offsets = set()
+        while True:
             check_format_condition(
-                trailer_dict[b"Prev"] not in processed_offsets, "trailer loop found"
+                xref_section_offset not in processed_offsets, "trailer loop found"
             )
-            self.read_prev_trailer(trailer_dict[b"Prev"], processed_offsets)
+            trailer_offset = self.read_xref_table(
+                xref_section_offset=xref_section_offset
+            )
+            m = self.re_trailer_prev.search(
+                self.buf[trailer_offset : trailer_offset + 16384]
+            )
+            check_format_condition(m, "previous trailer not found")
+            trailer_data = m.group(1)
+            check_format_condition(
+                int(m.group(2)) == xref_section_offset,
+                "xref section offset in previous trailer "
+                "doesn't match what was expected",
+            )
+            trailer_dict = self.interpret_trailer(trailer_data)
+            if b"Prev" not in trailer_dict:
+                break
+            processed_offsets.add(xref_section_offset)
+            xref_section_offset = trailer_dict[b"Prev"]
 
     re_whitespace_optional = re.compile(whitespace_optional)
     re_name = re.compile(
@@ -774,7 +796,9 @@ class PdfParser:
     )
 
     @classmethod
-    def get_value(cls, data, offset, expect_indirect=None, max_nesting=-1):
+    def get_value(cls, data, offset, expect_indirect=None, max_nesting=None):
+        if max_nesting is None:
+            max_nesting = MAX_NESTING
         if max_nesting == 0:
             return None, None
         m = cls.re_comment.match(data, offset)
@@ -985,7 +1009,11 @@ class PdfParser:
                         self.xref_table[i] = new_entry
         return offset
 
-    def read_indirect(self, ref, max_nesting=-1):
+    def read_indirect(self, ref, max_nesting=None):
+        check_format_condition(
+            ref[0] in self.xref_table,
+            f"object ID {ref[0]} not found in xref table",
+        )
         offset, generation = self.xref_table[ref[0]]
         check_format_condition(
             generation == ref[1],
@@ -1002,16 +1030,35 @@ class PdfParser:
         return value
 
     def linearize_page_tree(self, node=None):
+        processed_ids = set()
         if node is None:
             node = self.page_tree_root
+            if self.pages_ref is not None:
+                processed_ids.add(self.pages_ref.object_id)
         check_format_condition(
             node[b"Type"] == b"Pages", "/Type of page tree node is not /Pages"
         )
         pages = []
-        for kid in node[b"Kids"]:
+        # Walk the tree with a stack of iterators rather than recursion,
+        # so that a deep page tree cannot exhaust the call stack
+        stack = [iter(node[b"Kids"])]
+        while stack:
+            kid = next(stack[-1], None)
+            if kid is None:
+                stack.pop()
+                continue
+            check_format_condition(
+                kid.object_id not in processed_ids,
+                f"page tree contains a cyclic or duplicate reference to {kid}",
+            )
+            processed_ids.add(kid.object_id)
             kid_object = self.read_indirect(kid)
             if kid_object[b"Type"] == b"Page":
                 pages.append(kid)
             else:
-                pages.extend(self.linearize_page_tree(node=kid_object))
+                check_format_condition(
+                    kid_object[b"Type"] == b"Pages",
+                    "/Type of page tree node is not /Pages",
+                )
+                stack.append(iter(kid_object[b"Kids"]))
         return pages
