@@ -53,6 +53,19 @@ def test_register_handler(tmp_path: Path) -> None:
     WmfImagePlugin.register_handler(original_handler)
 
 
+@pytest.mark.skipif(not hasattr(Image.core, "drawwmf"), reason="requires Windows")
+def test_load_oversized_dimensions() -> None:
+    with Image.open("Tests/images/drawing.wmf") as im:
+        assert isinstance(im, WmfImagePlugin.WmfStubImageFile)
+        assert im.size == (82, 82)
+
+        # 60000 DPI produces a 68450x68450 image
+        # width exceeds the 65535 limit of the 16-bit BITMAPCOREHEADER field
+        # in the native drawwmf handler, previously causing a heap over-read.
+        with pytest.raises(ValueError, match="invalid dimensions"):
+            im.load(60000)
+
+
 def test_load_float_dpi() -> None:
     with Image.open("Tests/images/drawing.emf") as im:
         assert im.info["dpi"] == 1423.7668161434979
@@ -67,6 +80,16 @@ def test_load_set_dpi() -> None:
             assert im.size == (164, 164)
 
             assert_image_similar_tofile(im, "Tests/images/drawing_wmf_ref_144.png", 2.1)
+
+            with Image.open("Tests/images/drawing.wmf") as im:
+                assert isinstance(im, WmfImagePlugin.WmfStubImageFile)
+                im.load(0)
+
+    for dpi in (-1, (-1, -1), (-1, 1), (1, -1)):
+        with Image.open("Tests/images/drawing.wmf") as im:
+            assert isinstance(im, WmfImagePlugin.WmfStubImageFile)
+            with pytest.raises(ValueError, match="DPI must be non-negative"):
+                im.load(dpi)
 
 
 @pytest.mark.parametrize("ext", (".wmf", ".emf"))
