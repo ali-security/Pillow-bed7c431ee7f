@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import os
+import struct
+from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from PIL import Image, MspImagePlugin
+from PIL import Image, ImageFile, MspImagePlugin
+from PIL._binary import o16le as o16
 
 from .helper import assert_image_equal, assert_image_equal_tofile, hopper
 
@@ -79,6 +83,54 @@ def test_msp_v2() -> None:
             continue
         path = os.path.join(YA_EXTRA_DIR, f)
         _assert_file_image_equal(path, path.replace(".MSP", ".png"))
+
+
+def test_rle_row_width() -> None:
+    # A run longer than the packed row width should not continue into the next row
+    width = height = 16
+    header = bytearray(b"LinS" + o16(width) + o16(height) + b"\x00" * 24)
+    checksum = 0
+    for i in range(0, 32, 2):
+        checksum ^= struct.unpack_from("<H", header, i)[0]
+    struct.pack_into("<H", header, 24, checksum)
+
+    rows = [b"\x00" + bytes([width]) + b"\x00"] + [b"\x00\x02\xff"] * (height - 1)
+    rowmap = b"".join(struct.pack("<H", len(row)) for row in rows)
+
+    with Image.open(BytesIO(bytes(header) + rowmap + b"".join(rows))) as im:
+        assert im.getpixel((0, 0)) == 0
+        assert im.getpixel((0, 1)) == 255
+
+
+def test_rle_data_amplification(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Neither repeated nor literal runs may decode to more than a row of data
+    width, height = 8, 2
+    header = bytearray(b"LinS" + o16(width) + o16(height) + b"\x00" * 24)
+    checksum = 0
+    for i in range(0, 32, 2):
+        checksum ^= struct.unpack_from("<H", header, i)[0]
+    struct.pack_into("<H", header, 24, checksum)
+
+    rows = [b"\x00\xff\x00" * 1000, b"\x05" + b"\x01" * 5]
+    rowmap = b"".join(struct.pack("<H", len(row)) for row in rows)
+
+    decoded_lengths = []
+    set_as_raw = ImageFile.PyDecoder.set_as_raw
+
+    def capture_set_as_raw(
+        self: ImageFile.PyDecoder, data: bytes, rawmode: Any = None
+    ) -> None:
+        decoded_lengths.append(len(data))
+        set_as_raw(self, data, rawmode)
+
+    monkeypatch.setattr(MspImagePlugin.MspDecoder, "set_as_raw", capture_set_as_raw)
+
+    with Image.open(BytesIO(bytes(header) + rowmap + b"".join(rows))) as im:
+        im.load()
+        assert im.tobytes() == b"\x00\x01"
+
+    # Each row is packed into a single byte
+    assert decoded_lengths == [height]
 
 
 def test_cannot_save_wrong_mode(tmp_path: Path) -> None:
