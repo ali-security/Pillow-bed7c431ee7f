@@ -116,7 +116,9 @@ class MspDecoder(ImageFile.PyDecoder):
         assert self.fd is not None
 
         img = io.BytesIO()
-        blank_line = bytearray((0xFF,) * ((self.state.xsize + 7) // 8))
+        # Each row is packed, with 8 pixels per byte
+        row_size = (self.state.xsize + 7) // 8
+        blank_line = bytearray((0xFF,) * row_size)
         try:
             self.fd.seek(32)
             rowmap = struct.unpack_from(
@@ -136,17 +138,20 @@ class MspDecoder(ImageFile.PyDecoder):
                     msg = f"Truncated MSP file, expected {rowlen} bytes on row {x}"
                     raise OSError(msg)
                 idx = 0
+                row_data = bytearray()
                 while idx < rowlen:
                     runtype = row[idx]
                     idx += 1
                     if runtype == 0:
                         (runcount, runval) = struct.unpack_from("Bc", row, idx)
-                        img.write(runval * runcount)
+                        runcount = min(runcount, row_size - len(row_data))
+                        row_data += runval * runcount
                         idx += 2
                     else:
-                        runcount = runtype
-                        img.write(row[idx : idx + runcount])
+                        runcount = min(runtype, row_size - len(row_data))
+                        row_data += row[idx : idx + runcount]
                         idx += runcount
+                img.write(row_data)
 
             except struct.error as e:
                 msg = f"Corrupted MSP file in row {x}"
