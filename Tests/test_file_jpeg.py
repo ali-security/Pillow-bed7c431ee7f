@@ -581,6 +581,27 @@ class TestFileJpeg:
             with pytest.raises(OSError):
                 im.load()
 
+    def test_wider_than_tile(self) -> None:
+        # The decoder's scanline buffer is sized from the tile extents,
+        # so a JPEG wider than its tile must be rejected
+        with Image.open(TEST_FILE) as im:
+            decoder_name, _, offset, args = im.tile[0]
+            im.tile = [(decoder_name, (0, 0, 64, 64), offset, args)]
+            with pytest.raises(OSError, match="broken data stream"):
+                im.load()
+
+    def test_scanline_larger_than_buffer(self) -> None:
+        # The decoder's scanline buffer is sized from the unpacker, so a JPEG
+        # producing more bytes per line than the unpacker consumes must be rejected
+        with Image.open(TEST_FILE) as im:
+            assert im.mode == "RGB"
+            decoder_name, extents, offset, _ = im.tile[0]
+            # "RGB;16" unpacks 2 bytes per pixel, but disables the decoder's
+            # color conversion, so libjpeg outputs all 3 components
+            im.tile = [(decoder_name, extents, offset, ("RGB;16", ""))]
+            with pytest.raises(OSError, match="broken data stream"):
+                im.load()
+
     @mark_if_feature_version(
         pytest.mark.valgrind_known_error, "libjpeg_turbo", "2.0", reason="Known Failing"
     )
