@@ -10,6 +10,8 @@ import time
 import zlib
 from typing import TYPE_CHECKING, Any, List, NamedTuple, Union
 
+from . import ImageFile
+
 
 # see 7.9.2.2 Text String Type on page 86 and D.3 PDFDocEncoding Character Set
 # on page 656
@@ -315,17 +317,18 @@ class PdfStream:
         self.dictionary = dictionary
         self.buf = buf
 
-    def decode(self):
+    def decode(self, max_length=ImageFile.SAFEBLOCK):
         try:
             filter = self.dictionary.Filter
         except AttributeError:
             return self.buf
         if filter == b"FlateDecode":
-            try:
-                expected_length = self.dictionary.DL
-            except AttributeError:
-                expected_length = self.dictionary.Length
-            return zlib.decompress(self.buf, bufsize=int(expected_length))
+            dobj = zlib.decompressobj()
+            plaintext = dobj.decompress(self.buf, max_length)
+            if dobj.unconsumed_tail:
+                msg = "Decompressed data too large"
+                raise ValueError(msg)
+            return plaintext
         else:
             msg = f"stream filter {repr(self.dictionary.Filter)} unknown/unsupported"
             raise NotImplementedError(msg)
