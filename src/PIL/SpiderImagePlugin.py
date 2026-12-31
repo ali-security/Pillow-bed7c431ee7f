@@ -123,7 +123,9 @@ class SpiderImageFile(ImageFile.ImageFile):
             msg = "not a Spider 2D image"
             raise SyntaxError(msg)
 
-        self._size = int(h[12]), int(h[2])  # size in pixels (width, height)
+        size = int(h[12]), int(h[2])  # size in pixels (width, height)
+        Image._decompression_bomb_check(size)
+        self._size = size
         self.istack = int(h[24])
         self.imgnumber = int(h[27])
 
@@ -181,6 +183,7 @@ class SpiderImageFile(ImageFile.ImageFile):
         self.fp = self._fp
         self.fp.seek(self.stkoffset)
         self._open()
+        Image._decompression_bomb_check(self.size)
 
     # returns a byte image after rescaling to 0..255
     def convert2byte(self, depth=255):
