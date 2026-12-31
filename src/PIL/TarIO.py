@@ -48,6 +48,10 @@ class TarIO(ContainerIO.ContainerIO[bytes]):
                 name = name[:i]
 
             size = int(s[124:135], 8)
+            if size < 0:
+                self.fh.close()
+                msg = "size must not be negative"
+                raise ValueError(msg)
 
             if file == name:
                 break
