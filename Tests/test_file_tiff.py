@@ -854,16 +854,20 @@ class TestFileTiff:
     # Ignore this UserWarning which triggers for four tags:
     # "Possibly corrupt EXIF data.  Expecting to read 50404352 bytes but..."
     @pytest.mark.filterwarnings("ignore:Possibly corrupt EXIF data")
-    # Ignore this UserWarning:
+    # Ignore these UserWarnings:
     @pytest.mark.filterwarnings("ignore:Truncated File Read")
+    @pytest.mark.filterwarnings("ignore:Tag data larger than file. Skipping tag")
     @pytest.mark.skipif(
         not os.path.exists("Tests/images/string_dimension.tiff"),
         reason="Extra image files not installed",
     )
     def test_string_dimension(self) -> None:
-        # Assert that an error is raised if one of the dimensions is a string
-        with Image.open("Tests/images/string_dimension.tiff") as im:
-            with pytest.raises(OSError):
+        # Assert that an error is raised if one of the dimensions is a string.
+        # Tag data larger than the file is skipped rather than ending the IFD,
+        # so a later duplicate ImageWidth tag may be rejected as a
+        # decompression bomb when the image is opened
+        with pytest.raises((OSError, Image.DecompressionBombError)):
+            with Image.open("Tests/images/string_dimension.tiff") as im:
                 im.load()
 
     @pytest.mark.timeout(6)
