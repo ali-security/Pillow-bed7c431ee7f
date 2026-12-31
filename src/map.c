@@ -61,6 +61,7 @@ PyImaging_MapBuffer(PyObject *self, PyObject *args) {
     int xsize, ysize;
     int stride;
     int ystep;
+    int pixelsize;
 
     if (!PyArg_ParseTuple(
             args,
@@ -81,14 +82,15 @@ PyImaging_MapBuffer(PyObject *self, PyObject *args) {
         return NULL;
     }
 
-    if (stride <= 0) {
-        if (!strcmp(mode, "L") || !strcmp(mode, "P")) {
-            stride = xsize;
-        } else if (!strncmp(mode, "I;16", 4)) {
-            stride = xsize * 2;
-        } else {
-            stride = xsize * 4;
-        }
+    if (!strcmp(mode, "L") || !strcmp(mode, "P")) {
+        pixelsize = 1;
+    } else if (!strncmp(mode, "I;16", 4)) {
+        pixelsize = 2;
+    } else {
+        pixelsize = 4;
+    }
+    if (stride <= xsize * pixelsize) {
+        stride = xsize * pixelsize;
     }
 
     if (stride > 0 && ysize > PY_SSIZE_T_MAX / stride) {
