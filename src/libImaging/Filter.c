@@ -54,8 +54,18 @@ ImagingExpand(Imaging imIn, int xmargin, int ymargin) {
     int x, y;
     ImagingSectionCookie cookie;
 
-    if (xmargin < 0 && ymargin < 0) {
+    if (xmargin < 0 || ymargin < 0) {
         return (Imaging)ImagingError_ValueError("bad kernel size");
+    }
+    // Compute in int64_t via division, not squaring, so the check itself
+    // can't overflow or divide by zero for any valid int margin.
+    if ((xmargin > 0 &&
+         (int64_t)xmargin >
+             (int64_t)INT_MAX / ((int64_t)xmargin * (int64_t)sizeof(FLOAT32))) ||
+        (ymargin > 0 &&
+         (int64_t)ymargin >
+             (int64_t)INT_MAX / ((int64_t)ymargin * (int64_t)sizeof(FLOAT32)))) {
+        return (Imaging)ImagingError_ValueError("filter size too large");
     }
 
     imOut = ImagingNewDirty(
