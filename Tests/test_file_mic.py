@@ -38,9 +38,52 @@ def test_n_frames() -> None:
     with Image.open(TEST_FILE) as im:
         assert im.n_frames == 1
 
+        # Once set, n_frames should not be changed
+        im._n_frames = 2
+        im.frame = -1
+        im.seek(0)
+        assert im.n_frames == 2
+
 
 def test_is_animated() -> None:
     with Image.open(TEST_FILE) as im:
+        assert not im.is_animated
+
+        # Once set, is_animated should not be changed
+        im.is_animated = True
+        im.frame = -1
+        im.seek(0)
+        assert im.is_animated
+
+
+@pytest.mark.timeout(10)
+def test_n_frames_multiframe_tiff_stream() -> None:
+    # An image stream that is itself a multi-frame TIFF file
+    # must not reset n_frames, which caused an infinite loop
+    import olefile
+
+    with Image.open(TEST_FILE) as im:
+        assert isinstance(im, MicImagePlugin.MicImageFile)
+        image_stream = im.images[0]
+        with im.ole.openstream(image_stream) as fp:
+            stream_size = len(fp.read())
+
+    tiff = BytesIO()
+    frames = [Image.new("L", (1, 1)) for _ in range(3)]
+    frames[0].save(tiff, format="TIFF", save_all=True, append_images=frames[1:])
+    tiff_data = tiff.getvalue()
+    tiff_data += b"\x00" * (stream_size - len(tiff_data))
+
+    with open(TEST_FILE, "rb") as fp:
+        b = BytesIO(fp.read())
+    ole = olefile.OleFileIO(b, write_mode=True)
+    ole.write_stream(image_stream, tiff_data)
+    data = b.getvalue()
+    ole.close()
+
+    with Image.open(BytesIO(data)) as im:
+        assert isinstance(im, MicImagePlugin.MicImageFile)
+        assert im.n_frames == 1
         assert not im.is_animated
 
 
