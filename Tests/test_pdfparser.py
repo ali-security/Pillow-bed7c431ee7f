@@ -285,3 +285,23 @@ def test_read_indirect_missing_object() -> None:
             PdfFormatError, match="object ID 999 not found in xref table"
         ):
             pdf.read_indirect(IndirectReference(999, 0))
+
+
+@pytest.mark.timeout(10)
+def test_next_object_id_many_objects(monkeypatch: pytest.MonkeyPatch) -> None:
+    b = BytesIO()
+    with PdfParser(f=b, mode="wb") as pdf:
+        pdf.start_writing()
+        pdf.write_header()
+
+        for i in range(1, 20001):
+            assert pdf.next_object_id(0) == IndirectReference(i, 0)
+
+        # Allocating an object ID must not scan the whole xref table,
+        # as that is quadratic in the number of objects written
+        def keys() -> None:
+            msg = "xref table keys scanned"
+            raise AssertionError(msg)
+
+        monkeypatch.setattr(pdf.xref_table, "keys", keys)
+        assert pdf.next_object_id(0) == IndirectReference(20001, 0)
