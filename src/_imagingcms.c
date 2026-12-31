@@ -542,6 +542,12 @@ cms_transform_apply(CmsTransformObject *self, PyObject *args) {
     im = (Imaging)idIn;
     imOut = (Imaging)idOut;
 
+    if (strncmp(self->mode_in, im->mode, 8) != 0 ||
+        strncmp(self->mode_out, imOut->mode, 8) != 0) {
+        PyErr_SetString(PyExc_ValueError, "mode mismatch");
+        return NULL;
+    }
+
     result = pyCMSdoTransform(im, imOut, self->transform);
 
     return Py_BuildValue("i", result);
