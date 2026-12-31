@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import io
+import struct
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from PIL import BmpImagePlugin, Image
+from PIL import BmpImagePlugin, Image, ImageFile
 
 from .helper import (
     assert_image_equal,
@@ -181,6 +183,68 @@ def test_rle8() -> None:
 def test_rle4() -> None:
     with Image.open("Tests/images/bmp/g/pal4rle.bmp") as im:
         assert_image_similar_tofile(im, "Tests/images/bmp/g/pal4.bmp", 12)
+
+
+@pytest.mark.parametrize(
+    "bits, pixel_data, expected",
+    (
+        # RLE8 delta, moving far past the end of the image
+        (8, b"\x00\x02\xff\xff\xff\xff\x00\x01", b"\x00" * 4),
+        # RLE8 absolute mode, with more data than the image can hold
+        (8, b"\x00\xff" + b"\x01" * 256 + b"\x00\x01", b"\x01" * 4),
+        # RLE4 delta, moving far past the end of the image
+        (4, b"\x00\x02\xff\xff\xff\xff\x00\x01", b"\x00" * 4),
+        # RLE4 absolute mode, with more data than the image can hold
+        (4, b"\x00\xff" + b"\x11" * 128 + b"\x00\x01", b"\x01" * 4),
+    ),
+)
+def test_rle_data_amplification(
+    monkeypatch: pytest.MonkeyPatch, bits: int, pixel_data: bytes, expected: bytes
+) -> None:
+    width, height = 4, 1
+    colors = 1 << bits
+    palette = b"".join(bytes((i, i, i, 0)) for i in range(colors))
+    offset = 14 + 40 + len(palette)
+    compression = 1 if bits == 8 else 2
+    data = (
+        b"BM"
+        + struct.pack("<IHHI", offset + len(pixel_data), 0, 0, offset)
+        + struct.pack(
+            "<IiiHHIIiiII",
+            40,
+            width,
+            height,
+            1,
+            bits,
+            compression,
+            len(pixel_data),
+            0,
+            0,
+            colors,
+            0,
+        )
+        + palette
+        + pixel_data
+    )
+
+    decoded_lengths = []
+    set_as_raw = ImageFile.PyDecoder.set_as_raw
+
+    def capture_set_as_raw(
+        self: ImageFile.PyDecoder, data: bytes, rawmode: Any = None
+    ) -> None:
+        decoded_lengths.append(len(data))
+        set_as_raw(self, data, rawmode)
+
+    monkeypatch.setattr(BmpImagePlugin.BmpRleDecoder, "set_as_raw", capture_set_as_raw)
+
+    with Image.open(io.BytesIO(data)) as im:
+        assert im.size == (width, height)
+        im.load()
+        assert im.tobytes() == expected
+
+    # The decoded data must not grow past the size of the image
+    assert decoded_lengths == [width * height]
 
 
 @pytest.mark.parametrize(
