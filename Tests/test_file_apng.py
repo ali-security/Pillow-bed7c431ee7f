@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -133,11 +134,52 @@ def test_apng_dispose_op_previous_frame() -> None:
         assert im.getpixel((0, 0)) == (255, 0, 0, 255)
 
 
+@pytest.mark.parametrize(
+    "filename", ("dispose_op_previous.png", "dispose_op_previous_region.png")
+)
+def test_apng_dispose_op_previous_load_each_frame(filename: str) -> None:
+    # Loading each frame before seeking should not change the result
+    with Image.open("Tests/images/apng/" + filename) as im:
+        assert isinstance(im, PngImagePlugin.PngImageFile)
+        for i in range(im.n_frames):
+            im.seek(i)
+            im.load()
+        assert im.getpixel((0, 0)) == (0, 255, 0, 255)
+        assert im.getpixel((64, 32)) == (0, 255, 0, 255)
+
+
 def test_apng_dispose_op_background_p_mode() -> None:
     with Image.open("Tests/images/apng/dispose_op_background_p_mode.png") as im:
         im.seek(1)
         im.load()
         assert im.size == (128, 64)
+
+
+def test_apng_dispose_op_background_decompression_bomb() -> None:
+    o16 = PngImagePlugin.o16
+    o32 = PngImagePlugin.o32
+
+    b = BytesIO()
+    b.write(PngImagePlugin._MAGIC)
+    PngImagePlugin.putchunk(b, b"IHDR", o32(2**31 - 1), o32(1), b"\x08\x06\x00\x00\x00")
+    PngImagePlugin.putchunk(b, b"acTL", o32(2), o32(0))
+    PngImagePlugin.putchunk(
+        b,
+        b"fcTL",
+        o32(0),
+        o32(1),
+        o32(1),
+        o32(0),
+        o32(0),
+        o16(1),
+        o16(10),
+        bytes([PngImagePlugin.Disposal.OP_BACKGROUND, PngImagePlugin.Blend.OP_SOURCE]),
+    )
+    PngImagePlugin.putchunk(b, b"IDAT")
+    PngImagePlugin.putchunk(b, b"IEND")
+
+    with pytest.raises(Image.DecompressionBombError):
+        Image.open(b)
 
 
 def test_apng_blend() -> None:
