@@ -77,6 +77,9 @@ class RankFilter(Filter):
     name = "Rank"
 
     def __init__(self, size, rank):
+        if size * size * 4 > (2**31 - 1):
+            msg = "filter size too large"
+            raise ValueError(msg)
         self.size = size
         self.rank = rank
 
