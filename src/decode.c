@@ -196,10 +196,17 @@ _setimage(ImagingDecoderObject *decoder, PyObject *args) {
     /* Allocate memory buffer (if bits field is set) */
     if (state->bits > 0) {
         if (!state->bytes) {
-            if (state->xsize > ((INT_MAX / state->bits) - 7)) {
-                return ImagingError_MemoryError();
+            if (state->planes) {
+                if (state->xsize > INT_MAX - 7) {
+                    return ImagingError_MemoryError();
+                }
+                state->bytes = state->planes * ((state->xsize + 7) / 8);
+            } else {
+                if (state->xsize > ((INT_MAX / state->bits) - 7)) {
+                    return ImagingError_MemoryError();
+                }
+                state->bytes = (state->bits * state->xsize + 7) / 8;
             }
-            state->bytes = (state->bits * state->xsize + 7) / 8;
         }
         /* malloc check ok, overflow checked above */
         state->buffer = (UINT8 *)calloc(1, state->bytes);
@@ -307,6 +314,14 @@ get_unpacker(ImagingDecoderObject *decoder, const char *mode, const char *rawmod
 
     decoder->state.shuffle = unpack;
     decoder->state.bits = bits;
+
+    if (strcmp(rawmode, "P;2L") == 0) {
+        decoder->state.planes = 2;
+    } else if (strcmp(rawmode, "P;4L") == 0) {
+        decoder->state.planes = 4;
+    } else {
+        decoder->state.planes = 0;
+    }
 
     return 0;
 }
@@ -780,6 +795,14 @@ PyImaging_ZipDecoderNew(PyObject *self, PyObject *args) {
     char *rawmode;
     int interlaced = 0;
     if (!PyArg_ParseTuple(args, "ss|i", &mode, &rawmode, &interlaced)) {
+        return NULL;
+    }
+
+    if (interlaced &&
+        (strcmp(rawmode, "P;2L") == 0 || strcmp(rawmode, "P;4L") == 0)) {
+        // The interlaced path feeds the unpacker one pixel at a time through a
+        // single byte staging slot, which is incompatible with planar raw modes
+        PyErr_SetString(PyExc_ValueError, "invalid raw mode for interlaced");
         return NULL;
     }
 
