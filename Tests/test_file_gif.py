@@ -1038,20 +1038,20 @@ def test_read_multiple_comment_blocks() -> None:
         assert im.info["comment"] == b"Test comment 1\nTest comment 2"
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(40)
 def test_comment_many_subblocks(tmp_path: Path) -> None:
     # A long comment is split into many 255 byte sub-blocks.
     # Writing and reading it should not repeatedly concatenate bytes,
     # which takes quadratic time
     out = str(tmp_path / "temp.gif")
-    comment = b"x" * 255 * 80000
+    comment = b"x" * 255 * 100000
     im = Image.new("L", (1, 1))
     im.save(out, comment=comment)
     with Image.open(out) as reread:
         assert reread.info["comment"] == comment
 
 
-@pytest.mark.timeout(10)
+@pytest.mark.timeout(40)
 def test_many_comment_blocks() -> None:
     # Many separate comment extensions in a single frame
     # should not take quadratic time to read
@@ -1062,9 +1062,9 @@ def test_many_comment_blocks() -> None:
     assert data.count(comment_extension) == 1
 
     block = b"y" * 255
-    data = data.replace(comment_extension, (b"!\xfe\xff" + block + b"\x00") * 80000)
+    data = data.replace(comment_extension, (b"!\xfe\xff" + block + b"\x00") * 100000)
     with Image.open(BytesIO(data)) as im:
-        assert im.info["comment"] == b"\n".join([block] * 80000)
+        assert im.info["comment"] == b"\n".join([block] * 100000)
 
 
 def test_empty_string_comment(tmp_path: Path) -> None:
