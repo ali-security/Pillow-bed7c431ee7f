@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import warnings
 
 import pytest
@@ -184,3 +185,20 @@ def test_bounds_crash(test_file: str) -> None:
 
         with pytest.raises(ValueError):
             im.load()
+
+
+def test_bounds_crash_overflow() -> None:
+    if sys.maxsize <= 2**32:
+        # The layer information is read when the image is opened
+        with pytest.raises(OverflowError):
+            with Image.open("Tests/images/psd-oob-write-overflow.psd") as im:
+                im.load()
+                im.seek(im.n_frames)
+    else:
+        with Image.open("Tests/images/psd-oob-write-overflow.psd") as im:
+            assert isinstance(im, PsdImagePlugin.PsdImageFile)
+            im.load()
+            im.seek(im.n_frames)
+
+            with pytest.raises(ValueError):
+                im.load()

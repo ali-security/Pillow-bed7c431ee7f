@@ -142,6 +142,15 @@ class TestImageFile:
         with pytest.raises(SystemError, match="tile cannot extend outside image"):
             ImageFile._save(im, fp, [ImageFile._Tile("raw", xy + (1, 1), 0, "1")])
 
+    def test_overflow_tile_extents(self) -> None:
+        # y1 - y0 overflows a C int
+        im = Image.new("1", (1, 1))
+        fp = BytesIO()
+        with pytest.raises(SystemError, match="tile cannot extend outside image"):
+            ImageFile._save(
+                im, fp, [ImageFile._Tile("raw", (0, 1, 1, -(2**31)), 0, "1")]
+            )
+
     def test_no_format(self) -> None:
         buf = BytesIO(b"\x00" * 255)
 
@@ -279,29 +288,23 @@ class TestPyDecoder(CodecsTest):
         assert MockPyDecoder.last.state.xsize == 200
         assert MockPyDecoder.last.state.ysize == 200
 
-    def test_negsize(self) -> None:
+    @pytest.mark.parametrize(
+        "extents",
+        (
+            (-10, yoff, xoff + xsize, yoff + ysize),
+            (xoff, -10, xoff + xsize, yoff + ysize),
+            (xoff, yoff, -10, yoff + ysize),
+            (xoff, yoff, xoff + xsize, -10),
+            (xoff, yoff, xoff + xsize + 100, yoff + ysize),
+            (xoff, yoff, xoff + xsize, yoff + ysize + 100),
+        ),
+    )
+    def test_extents(self, extents: tuple[int, int, int, int]) -> None:
         buf = BytesIO(b"\x00" * 255)
 
         im = MockImageFile(buf)
-        im.tile = [("MOCK", (xoff, yoff, -10, yoff + ysize), 32, None)]
+        im.tile = [("MOCK", extents, 32, None)]
 
-        with pytest.raises(ValueError):
-            im.load()
-
-        im.tile = [("MOCK", (xoff, yoff, xoff + xsize, -10), 32, None)]
-        with pytest.raises(ValueError):
-            im.load()
-
-    def test_oversize(self) -> None:
-        buf = BytesIO(b"\x00" * 255)
-
-        im = MockImageFile(buf)
-        im.tile = [("MOCK", (xoff, yoff, xoff + xsize + 100, yoff + ysize), 32, None)]
-
-        with pytest.raises(ValueError):
-            im.load()
-
-        im.tile = [("MOCK", (xoff, yoff, xoff + xsize, yoff + ysize + 100), 32, None)]
         with pytest.raises(ValueError):
             im.load()
 
@@ -341,7 +344,18 @@ class TestPyEncoder(CodecsTest):
         assert MockPyEncoder.last.state.xsize == 200
         assert MockPyEncoder.last.state.ysize == 200
 
-    def test_negsize(self) -> None:
+    @pytest.mark.parametrize(
+        "extents",
+        (
+            (-10, yoff, xoff + xsize, yoff + ysize),
+            (xoff, -10, xoff + xsize, yoff + ysize),
+            (xoff, yoff, -10, yoff + ysize),
+            (xoff, yoff, xoff + xsize, -10),
+            (xoff, yoff, xoff + xsize + 100, yoff + ysize),
+            (xoff, yoff, xoff + xsize, yoff + ysize + 100),
+        ),
+    )
+    def test_extents(self, extents: tuple[int, int, int, int]) -> None:
         buf = BytesIO(b"\x00" * 255)
 
         im = MockImageFile(buf)
@@ -349,35 +363,11 @@ class TestPyEncoder(CodecsTest):
         fp = BytesIO()
         MockPyEncoder.last = None
         with pytest.raises(ValueError):
-            ImageFile._save(
-                im, fp, [("MOCK", (xoff, yoff, -10, yoff + ysize), 0, "RGB")]
-            )
+            ImageFile._save(im, fp, [("MOCK", extents, 0, "RGB")])
         assert MockPyEncoder.last.cleanup_called
 
         with pytest.raises(ValueError):
-            ImageFile._save(
-                im, fp, [("MOCK", (xoff, yoff, xoff + xsize, -10), 0, "RGB")]
-            )
-
-    def test_oversize(self) -> None:
-        buf = BytesIO(b"\x00" * 255)
-
-        im = MockImageFile(buf)
-
-        fp = BytesIO()
-        with pytest.raises(ValueError):
-            ImageFile._save(
-                im,
-                fp,
-                [("MOCK", (xoff, yoff, xoff + xsize + 100, yoff + ysize), 0, "RGB")],
-            )
-
-        with pytest.raises(ValueError):
-            ImageFile._save(
-                im,
-                fp,
-                [("MOCK", (xoff, yoff, xoff + xsize, yoff + ysize + 100), 0, "RGB")],
-            )
+            ImageFile._save(im, fp, [("MOCK", extents, 0, "RGB")])
 
     def test_encode(self) -> None:
         encoder = ImageFile.PyEncoder(None)
