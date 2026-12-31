@@ -7,7 +7,7 @@ import pytest
 
 from PIL import Image, ImageMorph, _imagingmorph
 
-from .helper import assert_image_equal_tofile, hopper
+from .helper import assert_image_equal, assert_image_equal_tofile, hopper
 
 
 def string_to_img(image_string: str) -> Image.Image:
@@ -84,6 +84,13 @@ def test_no_operator_loaded() -> None:
     with pytest.raises(Exception) as e:
         mop.save_lut("")
     assert str(e.value) == "No operator loaded"
+
+
+def test_zero_width() -> None:
+    im = Image.new("L", (0, 1))
+    mop = ImageMorph.MorphOp(op_name="erosion8")
+    count, out = mop.apply(im)
+    assert_image_equal(im, out)
 
 
 # Test the named patterns
